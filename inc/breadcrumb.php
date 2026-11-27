@@ -348,6 +348,30 @@ class Breadcrumb_Trail
 	}
 
 	/**
+	 * Primo termine del post nella tassonomia, o null se non ce ne sono (es. bozza senza tipo).
+	 * Da controllare prima di get_term_link(): con null restituisce WP_Error e la pagina va in errore.
+	 *
+	 * @access protected
+	 * @return WP_Term|null
+	 */
+	protected function primo_termine($post_id, $taxonomy)
+	{
+		$terms = get_the_terms($post_id, $taxonomy);
+		return is_array($terms) ? $terms[0] : null;
+	}
+
+	/**
+	 * Link html a un termine per il breadcrumb.
+	 *
+	 * @access protected
+	 * @return string
+	 */
+	protected function link_termine($term)
+	{
+		return "<a href='" . get_term_link($term) . "'>" . get_formatted_name($term->name) . "</a>";
+	}
+
+	/**
 	 * Runs through the various WordPress conditional tags to check the current page being viewed.  Once
 	 * a condition is met, a specific method is launched to add items to the `$items` array.
 	 *
@@ -554,13 +578,14 @@ class Breadcrumb_Trail
 						return;
 						break;
 					case 'Amministrazione':
-						$term = get_the_terms($post->ID, 'tipi_unita_organizzativa')[0];
+						// in tutto il blocco: tipo non selezionato (es. bozza) o inesistente → niente voce del tipo, invece dell'errore fatale
+						$term = $this->primo_termine($post->ID, 'tipi_unita_organizzativa');
 						if (get_post_type($post->ID) == 'unita_organizzativa') {
 							$this->items[] =  "<a href='" . ml_home_url("Amministrazione", $lang) . "'>" . __("Amministrazione", "design_comuni_italia") . "</a>";
-							if ($term->name == 'consiglio comunale' || $term->name == 'giunta comunale' || $term->name == 'commissione') {
+							if ($term && ($term->name == 'consiglio comunale' || $term->name == 'giunta comunale' || $term->name == 'commissione')) {
 								$this->items[] = "<a href='" . get_term_link($term->parent) . "'>" . get_formatted_name('struttura politica') . "</a>";
-							} else {
-								$this->items[] = "<a href='" . get_term_link(get_the_terms($post->ID, 'tipi_unita_organizzativa')[0]->term_id) . "'>" . get_formatted_name(get_the_terms($post->ID, 'tipi_unita_organizzativa')[0]->name) . "</a>";
+							} elseif ($term) {
+								$this->items[] = $this->link_termine($term);
 							}
 
 							$this->items[] = get_the_title();
@@ -573,19 +598,22 @@ class Breadcrumb_Trail
 								if (get_query_var("ruolo") != "") {
 									$ruolo = get_query_var('ruolo');
 									if ($ruolo != "") {
+										// "ruolo" arriva dall'URL: con uno slug inesistente get_term_by() dà false
 										$term = get_term_by('slug', $ruolo, 'tipi_incarico');
-										$this->items[] = "<a href='" . get_term_link($term->term_id) . "'>" . get_formatted_name($term->name) . "</a>";
+										if ($term) {
+											$this->items[] = $this->link_termine($term);
+										}
 									} else {
-										$incarico_id = $incarichi[0];
-										$term = get_the_terms($incarico_id, 'tipi_incarico')[0];
-										$this->items[] = "<a href='" . get_term_link($term->term_id) . "'>" . get_formatted_name($term->name) . "</a>";
+										$term = $this->primo_termine($incarichi[0], 'tipi_incarico');
+										if ($term) {
+											$this->items[] = $this->link_termine($term);
+										}
 									}
 								} else {
 									if (isset($incarichi) && is_array($incarichi) && count($incarichi) > 0) {
-										$incarico_id = $incarichi[0];
-										$term = get_the_terms($incarico_id, 'tipi_incarico')[0];
-										if (isset($term)) {
-											$this->items[] = "<a href='" . get_term_link($term->term_id) . "'>" . get_formatted_name($term->name) . "</a>";
+										$term = $this->primo_termine($incarichi[0], 'tipi_incarico');
+										if ($term) {
+											$this->items[] = $this->link_termine($term);
 										} else {
 											$ufficio_id = get_query_var('ufficio');
 
@@ -593,12 +621,12 @@ class Breadcrumb_Trail
 												$ufficio_id = dci_get_meta("organizzazioni", "_dci_persona_pubblica_", $post->ID)[0] ?? "";
 											}
 
-											if ($ufficio_id !== "") {
-												$term = get_the_terms($ufficio_id, "tipi_unita_organizzativa")[0];
-												$ufficio = get_post($ufficio_id);
+											$ufficio = $ufficio_id !== "" ? get_post($ufficio_id) : null;
+											if ($ufficio) {
+												$term = $this->primo_termine($ufficio_id, "tipi_unita_organizzativa");
 
-												if (isset($term)) {
-													$this->items[] = "<a href='" . get_term_link($term->term_id) . "'>" . get_formatted_name($term->name) . "</a>";
+												if ($term) {
+													$this->items[] = $this->link_termine($term);
 												}
 
 												$this->items[] = "<a href='" . get_permalink($ufficio_id) . "'>" . $ufficio->post_title . "</a>";
@@ -613,12 +641,12 @@ class Breadcrumb_Trail
 									$ufficio_id = dci_get_meta("organizzazioni", "_dci_persona_pubblica_", $post->ID)[0] ?? "";
 								}
 
-								if ($ufficio_id !== "") {
-									$term = get_the_terms($ufficio_id, "tipi_unita_organizzativa")[0];
-									$ufficio = get_post($ufficio_id);
+								$ufficio = $ufficio_id !== "" ? get_post($ufficio_id) : null;
+								if ($ufficio) {
+									$term = $this->primo_termine($ufficio_id, "tipi_unita_organizzativa");
 
-									if (isset($term)) {
-										$this->items[] = "<a href='" . get_term_link($term->term_id) . "'>" . get_formatted_name($term->name) . "</a>";
+									if ($term) {
+										$this->items[] = $this->link_termine($term);
 									}
 
 									$this->items[] = "<a href='" . get_permalink($ufficio_id) . "'>" . $ufficio->post_title . "</a>";
@@ -636,7 +664,11 @@ class Breadcrumb_Trail
 						break;
 					case 'Novità':
 						$this->items[] = "<a href='" . ml_home_url("Novità", $lang) . "'>" . __("Novità", "design_comuni_italia") . "</a>";
-						$this->items[] = "<a href='" . get_term_link(get_the_terms($post->ID, 'tipi_notizia')[0]->term_id) . "'>" . get_formatted_name(get_the_terms($post->ID, 'tipi_notizia')[0]->name) . "</a>";
+						// tipo di notizia non ancora selezionato (es. anteprima di una bozza): niente voce del tipo, invece dell'errore fatale
+						$term = $this->primo_termine($post->ID, 'tipi_notizia');
+						if ($term) {
+							$this->items[] = $this->link_termine($term);
+						}
 						$this->items[] = get_the_title();
 						return;
 						break;
